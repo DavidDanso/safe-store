@@ -1,111 +1,230 @@
+import argparse
+import mimetypes
 import sys
 import time
 import uuid
+
 import boto3
 from botocore.exceptions import ClientError
-import mimetypes
 
-# Configuration - Populate from terraform output primary_bucket_name and backup_bucket_name
-PRIMARY_BUCKET_NAME = "ENTER PRIMARY BUCKET NAME HERE"
-BACKUP_BUCKET_NAME = "ENTER BACKUP BUCKET NAME HERE"
-
-# Generate a uniquely named test file
-KEY_NAME = f"replication_test_{uuid.uuid4().hex}.txt"
 FILE_CONTENT = b"SafeStore replication verification content"
 
-MAX_RETRIES = 30
-SLEEP_SECONDS = 5
 
-def test_replication():
-    # S3 clients for primary and backup regions
-    s3_primary = boto3.client('s3')
-    s3_backup = boto3.client('s3', region_name='eu-west-1')
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Verify SafeStore S3 cross-region replication end-to-end."
+    )
+    parser.add_argument(
+        "--primary-bucket",
+        required=True,
+        help="Name of the primary S3 bucket (from: terraform output -raw primary_bucket_name)",
+    )
+    parser.add_argument(
+        "--backup-bucket",
+        required=True,
+        help="Name of the backup S3 bucket (from: terraform output -raw backup_bucket_name)",
+    )
+    parser.add_argument(
+        "--primary-region",
+        default="us-east-1",
+        help="AWS region of the primary bucket (default: us-east-1)",
+    )
+    parser.add_argument(
+        "--backup-region",
+        default="eu-west-1",
+        help="AWS region of the backup bucket (default: eu-west-1)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=600,
+        help="Maximum seconds to wait for replication (default: 600)",
+    )
+    parser.add_argument(
+        "--sleep",
+        type=int,
+        default=5,
+        help="Polling interval in seconds (default: 5)",
+    )
+    args = parser.parse_args()
+    if args.timeout <= 0 or args.sleep <= 0:
+        parser.error("--timeout and --sleep must be positive integers.")
+    return args
+
+
+def cleanup_primary_key(s3_client, bucket, key):
+    paginator = s3_client.get_paginator("list_object_versions")
+    for page in paginator.paginate(Bucket=bucket, Prefix=key):
+        for version in page.get("Versions", []):
+            if version["Key"] == key:
+                s3_client.delete_object(
+                    Bucket=bucket, Key=key, VersionId=version["VersionId"]
+                )
+        for marker in page.get("DeleteMarkers", []):
+            if marker["Key"] == key:
+                s3_client.delete_object(
+                    Bucket=bucket, Key=key, VersionId=marker["VersionId"]
+                )
+
+
+def verify_replicated_object(
+    s3_primary,
+    s3_backup,
+    primary_bucket,
+    backup_bucket,
+    key_name,
+    timeout_seconds,
+    sleep_seconds,
+):
+    # 2. Poll the backup bucket until the object appears or timeout expires
+    print(
+        f"\n2. Polling backup bucket for replicated file "
+        f"(timeout {timeout_seconds}s, interval {sleep_seconds}s)..."
+    )
+    deadline = time.monotonic() + timeout_seconds
+    attempt = 0
+    backup_meta = None
+
+    while True:
+        attempt += 1
+        print(f"Attempt {attempt}: Checking backup bucket...")
+        try:
+            backup_meta = s3_backup.head_object(Bucket=backup_bucket, Key=key_name)
+            print("Found: File has replicated to the backup bucket.")
+            break
+        except ClientError as e:
+            status_code = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if status_code == 404:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    print(
+                        f"\nFAIL: Replication timed out after {timeout_seconds}s. "
+                        "File never appeared in the backup bucket."
+                    )
+                    return False
+                wait = min(sleep_seconds, remaining)
+                print(f"Not found yet. Sleeping {wait:.0f}s...")
+                time.sleep(wait)
+            else:
+                print(f"FAIL: Error checking backup bucket: {e}")
+                return False
+
+    # 3. Verify replicated size and content match the original upload
+    print("\n3. Verifying replicated object size and content in backup bucket...")
+    if backup_meta["ContentLength"] != len(FILE_CONTENT):
+        print(
+            f"FAIL: Backup size mismatch! Expected {len(FILE_CONTENT)} bytes, "
+            f"got {backup_meta['ContentLength']} bytes."
+        )
+        return False
+
+    try:
+        backup_body = s3_backup.get_object(Bucket=backup_bucket, Key=key_name)[
+            "Body"
+        ].read()
+    except ClientError as e:
+        print(f"FAIL: Could not read replicated object from backup bucket: {e}")
+        return False
+
+    if backup_body != FILE_CONTENT:
+        print("FAIL: Replicated object content does not match original.")
+        return False
+    print("Confirmed: Backup object size and content match original.")
+
+    # 4. Verify x-amz-replication-status on the primary object
+    print("\n4. Checking replication status on the primary bucket...")
+    try:
+        primary_meta = s3_primary.head_object(Bucket=primary_bucket, Key=key_name)
+    except ClientError as e:
+        print(f"FAIL: Error checking primary bucket metadata: {e}")
+        return False
+
+    replication_status = primary_meta.get("ReplicationStatus", "UNKNOWN")
+    print(f"Replication status: {replication_status}")
+
+    if replication_status == "COMPLETED":
+        print("\nPASS: Replication verified. Status is COMPLETED.")
+        return True
+
+    print(
+        f"\nFAIL: File exists in backup, but primary ReplicationStatus "
+        f"is '{replication_status}' (expected 'COMPLETED')."
+    )
+    return False
+
+
+def test_replication(
+    primary_bucket,
+    backup_bucket,
+    primary_region,
+    backup_region,
+    timeout_seconds,
+    sleep_seconds,
+):
+    s3_primary = boto3.client("s3", region_name=primary_region)
+    s3_backup = boto3.client("s3", region_name=backup_region)
+    key_name = f"replication_test_{uuid.uuid4().hex}.txt"
 
     print("Starting replication test.")
-    print(f"Primary Bucket: {PRIMARY_BUCKET_NAME}")
-    print(f"Backup Bucket:  {BACKUP_BUCKET_NAME}")
-    print(f"Test Key:       {KEY_NAME}")
+    print(f"Primary Bucket: {primary_bucket} ({primary_region})")
+    print(f"Backup Bucket:  {backup_bucket} ({backup_region})")
+    print(f"Test Key:       {key_name}")
 
     # 1. Upload a uniquely named test file to primary
     print("\n1. Uploading test file to primary bucket...")
-    content_type, _ = mimetypes.guess_type(KEY_NAME)
+    content_type, _ = mimetypes.guess_type(key_name)
     if not content_type:
-        content_type = 'application/octet-stream'
+        content_type = "application/octet-stream"
+
     try:
         s3_primary.put_object(
-            Bucket=PRIMARY_BUCKET_NAME,
-            Key=KEY_NAME,
+            Bucket=primary_bucket,
+            Key=key_name,
             Body=FILE_CONTENT,
-            ServerSideEncryption='AES256',
-            ContentType=content_type
+            ServerSideEncryption="AES256",
+            ContentType=content_type,
         )
         print("Upload to primary successful.")
     except ClientError as e:
-        print(f"Error: Failed to upload to primary. Details: {e}")
+        print(f"FAIL: Could not upload to primary bucket. Details: {e}")
         sys.exit(1)
 
-    # 2. Poll the backup bucket with retries and a short sleep between each
-    print(f"\n2. Polling backup bucket for replicated file (max {MAX_RETRIES} retries)...")
-    replicated = False
-
-    for i in range(1, MAX_RETRIES + 1):
-        print(f"Attempt {i}/{MAX_RETRIES}: Checking backup bucket...")
-        # 3. On each poll, call head_object on the backup bucket for that key
+    passed = False
+    cleanup_ok = True
+    try:
+        passed = verify_replicated_object(
+            s3_primary=s3_primary,
+            s3_backup=s3_backup,
+            primary_bucket=primary_bucket,
+            backup_bucket=backup_bucket,
+            key_name=key_name,
+            timeout_seconds=timeout_seconds,
+            sleep_seconds=sleep_seconds,
+        )
+    finally:
+        print("\nCleaning up test object versions from primary bucket...")
         try:
-            s3_backup.head_object(Bucket=BACKUP_BUCKET_NAME, Key=KEY_NAME)
-            print("Found: File has replicated to the backup bucket!")
-            replicated = True
-            break
+            cleanup_primary_key(s3_primary, primary_bucket, key_name)
+            print("Primary bucket cleanup completed.")
+            print(
+                "Note: Any replicated copy in the backup bucket is intentionally "
+                "retained because the backup bucket policy blocks direct deletes."
+            )
         except ClientError as e:
-            if e.response['ResponseMetadata']['HTTPStatusCode'] == 404:
-                print(f"File not found yet. Sleeping for {SLEEP_SECONDS} seconds...")
-                time.sleep(SLEEP_SECONDS)
-            else:
-                print(f"Error checking backup bucket: {e}")
-                sys.exit(1)
+            print(f"FAIL: Error during primary bucket cleanup: {e}")
+            cleanup_ok = False
 
-    if not replicated:
-        print("\nFAIL: Replication timed out. File never appeared in the backup bucket.")
-        # Cleanup primary
-        s3_primary.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME)
+    if not (passed and cleanup_ok):
         sys.exit(1)
 
-    # 4. When found, also check head_object on the primary bucket for the x-amz-replication-status metadata
-    print("\n4. Checking replication status on the primary bucket...")
-    try:
-        primary_meta = s3_primary.head_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME)
-        # Boto3 maps 'x-amz-replication-status' header to 'ReplicationStatus' key in response dictionary
-        replication_status = primary_meta.get('ReplicationStatus', 'UNKNOWN')
-        print(f"Replication status: {replication_status}")
-
-        # 5. Print a clear pass/fail result with the replication status string
-        if replication_status == 'COMPLETED':
-            print("\nPASS: Replication verified. Status is COMPLETED.")
-        else:
-            print(f"\nWARNING/FAIL: File exists in backup, but status on primary is '{replication_status}' (expected COMPLETED).")
-    except ClientError as e:
-        print(f"Error checking primary bucket metadata: {e}")
-
-    # Clean up test files from both buckets
-    print("\nCleaning up test files from both buckets...")
-    try:
-        # Delete from primary
-        versions_primary = s3_primary.list_object_versions(Bucket=PRIMARY_BUCKET_NAME, Prefix=KEY_NAME)
-        for v in versions_primary.get('Versions', []):
-            s3_primary.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME, VersionId=v['VersionId'])
-        for dm in versions_primary.get('DeleteMarkers', []):
-            s3_primary.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME, VersionId=dm['VersionId'])
-
-        # # Delete from backup
-        # versions_backup = s3_backup.list_object_versions(Bucket=BACKUP_BUCKET_NAME, Prefix=KEY_NAME)
-        # for v in versions_backup.get('Versions', []):
-        #     s3_backup.delete_object(Bucket=BACKUP_BUCKET_NAME, Key=KEY_NAME, VersionId=v['VersionId'])
-        # for dm in versions_backup.get('DeleteMarkers', []):
-        #     s3_backup.delete_object(Bucket=BACKUP_BUCKET_NAME, Key=KEY_NAME, VersionId=dm['VersionId'])
-
-        print("Cleanup completed.")
-    except Exception as e:
-        print(f"Error during cleanup: {e}")
 
 if __name__ == "__main__":
-    test_replication()
+    cli_args = parse_args()
+    test_replication(
+        primary_bucket=cli_args.primary_bucket,
+        backup_bucket=cli_args.backup_bucket,
+        primary_region=cli_args.primary_region,
+        backup_region=cli_args.backup_region,
+        timeout_seconds=cli_args.timeout,
+        sleep_seconds=cli_args.sleep,
+    )
