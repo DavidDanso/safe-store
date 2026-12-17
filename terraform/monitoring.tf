@@ -3,6 +3,8 @@ resource "aws_s3_bucket_logging" "primary" {
   bucket        = aws_s3_bucket.safestore_primary.id
   target_bucket = aws_s3_bucket.safestore_logs.id
   target_prefix = "log/primary/"
+
+  depends_on = [aws_s3_bucket_policy.safestore_logs]
 }
 
 # Route backup bucket logs to the logs bucket
@@ -11,6 +13,8 @@ resource "aws_s3_bucket_logging" "backup" {
   bucket        = aws_s3_bucket.safestore_backup.id
   target_bucket = aws_s3_bucket.safestore_logs_backup.id
   target_prefix = "log/backup/"
+
+  depends_on = [aws_s3_bucket_policy.safestore_logs_backup]
 }
 
 # SNS topics for CloudWatch storage alarm notifications (one per region)

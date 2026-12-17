@@ -126,7 +126,8 @@ resource "aws_s3_bucket_replication_configuration" "replication" {
 
   depends_on = [
     aws_s3_bucket_versioning.safestore_primary,
-    aws_s3_bucket_versioning.safestore_backup
+    aws_s3_bucket_versioning.safestore_backup,
+    aws_iam_role_policy_attachment.safestore_replication
   ]
 
   rule {
