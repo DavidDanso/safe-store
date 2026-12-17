@@ -33,3 +33,9 @@ variable "force_destroy" {
   default     = false
   description = "Allow Terraform to destroy non-empty S3 buckets (including versions and delete markers)"
 }
+
+variable "alert_email" {
+  type        = string
+  default     = ""
+  description = "Optional email address to subscribe to CloudWatch storage alarm SNS topics"
+}
