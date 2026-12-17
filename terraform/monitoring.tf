@@ -46,12 +46,12 @@ resource "aws_sns_topic_subscription" "backup_alerts_email" {
 
 # Primary bucket storage alarm
 resource "aws_cloudwatch_metric_alarm" "safestore_primary_storage" {
-  alarm_name          = "safestore-primary-storage-threshold"
+  alarm_name          = "${var.project_name}-primary-storage-threshold"
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  evaluation_periods  = "1"
+  evaluation_periods  = 1
   metric_name         = "BucketSizeBytes"
   namespace           = "AWS/S3"
-  period              = "86400" # 24 hours, as S3 storage metrics are updated daily
+  period              = 86400 # 24 hours, as S3 storage metrics are updated daily
   statistic           = "Maximum"
   threshold           = var.alarm_threshold_gb * 1024 * 1024 * 1024 # GB to Bytes
   treat_missing_data  = "notBreaching"
@@ -69,12 +69,12 @@ resource "aws_cloudwatch_metric_alarm" "safestore_primary_storage" {
 # Backup bucket storage alarm
 resource "aws_cloudwatch_metric_alarm" "safestore_backup_storage" {
   provider            = aws.backup
-  alarm_name          = "safestore-backup-storage-threshold"
+  alarm_name          = "${var.project_name}-backup-storage-threshold"
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  evaluation_periods  = "1"
+  evaluation_periods  = 1
   metric_name         = "BucketSizeBytes"
   namespace           = "AWS/S3"
-  period              = "86400" # 24 hours, as S3 storage metrics are updated daily
+  period              = 86400 # 24 hours, as S3 storage metrics are updated daily
   statistic           = "Maximum"
   threshold           = var.alarm_threshold_gb * 1024 * 1024 * 1024 # GB to Bytes
   treat_missing_data  = "notBreaching"
