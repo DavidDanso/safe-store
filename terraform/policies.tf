@@ -27,8 +27,8 @@ resource "aws_s3_bucket_policy" "safestore_primary" {
         Action    = "s3:PutObject"
         Resource  = "${aws_s3_bucket.safestore_primary.arn}/*"
         Condition = {
-          Null = {
-            "s3:x-amz-server-side-encryption" = "true"
+          StringNotEquals = {
+            "s3:x-amz-server-side-encryption" = "AES256"
           }
         }
       }
