@@ -1,7 +1,8 @@
 # Primary S3 Bucket
 resource "aws_s3_bucket" "safestore_primary" {
-  bucket = local.primary_bucket_name
-  tags   = local.common_tags
+  bucket        = local.primary_bucket_name
+  force_destroy = var.force_destroy
+  tags          = local.common_tags
 }
 
 resource "aws_s3_bucket_versioning" "safestore_primary" {
@@ -31,9 +32,10 @@ resource "aws_s3_bucket_public_access_block" "safestore_primary" {
 
 # Backup S3 Bucket
 resource "aws_s3_bucket" "safestore_backup" {
-  provider = aws.backup
-  bucket   = local.backup_bucket_name
-  tags     = local.common_tags
+  provider      = aws.backup
+  bucket        = local.backup_bucket_name
+  force_destroy = var.force_destroy
+  tags          = local.common_tags
 }
 
 resource "aws_s3_bucket_versioning" "safestore_backup" {
@@ -66,8 +68,9 @@ resource "aws_s3_bucket_public_access_block" "safestore_backup" {
 
 # Primary logs Bucket
 resource "aws_s3_bucket" "safestore_logs" {
-  bucket = local.logs_bucket_name
-  tags   = local.common_tags
+  bucket        = local.logs_bucket_name
+  force_destroy = var.force_destroy
+  tags          = local.common_tags
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "safestore_logs" {
@@ -90,9 +93,10 @@ resource "aws_s3_bucket_public_access_block" "safestore_logs" {
 
 # Backup logs Bucket
 resource "aws_s3_bucket" "safestore_logs_backup" {
-  provider = aws.backup
-  bucket   = local.logs_backup_bucket_name
-  tags     = local.common_tags
+  provider      = aws.backup
+  bucket        = local.logs_backup_bucket_name
+  force_destroy = var.force_destroy
+  tags          = local.common_tags
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "safestore_logs_backup" {
