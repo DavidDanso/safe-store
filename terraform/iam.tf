@@ -45,7 +45,6 @@ resource "aws_iam_policy" "safestore_replication" {
       {
         Action = [
           "s3:ReplicateObject",
-          "s3:ReplicateDelete",
           "s3:ReplicateTags"
         ]
         Effect   = "Allow"
