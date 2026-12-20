@@ -131,26 +131,39 @@ def verify_replicated_object(
         return False
     print("Confirmed: Backup object size and content match original.")
 
-    # 4. Verify x-amz-replication-status on the primary object
-    print("\n4. Checking replication status on the primary bucket...")
-    try:
-        primary_meta = s3_primary.head_object(Bucket=primary_bucket, Key=key_name)
-    except ClientError as e:
-        print(f"FAIL: Error checking primary bucket metadata: {e}")
-        return False
+    # 4. Poll x-amz-replication-status on the primary object until COMPLETED or deadline
+    print("\n4. Polling replication status on the primary bucket...")
+    status_attempt = 0
+    while True:
+        status_attempt += 1
+        try:
+            primary_meta = s3_primary.head_object(Bucket=primary_bucket, Key=key_name)
+        except ClientError as e:
+            print(f"FAIL: Error checking primary bucket metadata: {e}")
+            return False
 
-    replication_status = primary_meta.get("ReplicationStatus", "UNKNOWN")
-    print(f"Replication status: {replication_status}")
+        replication_status = primary_meta.get("ReplicationStatus", "UNKNOWN")
+        print(f"Status attempt {status_attempt}: ReplicationStatus = {replication_status}")
 
-    if replication_status == "COMPLETED":
-        print("\nPASS: Replication verified. Status is COMPLETED.")
-        return True
+        if replication_status == "COMPLETED":
+            print("\nPASS: Replication verified. Status is COMPLETED.")
+            return True
 
-    print(
-        f"\nFAIL: File exists in backup, but primary ReplicationStatus "
-        f"is '{replication_status}' (expected 'COMPLETED')."
-    )
-    return False
+        if replication_status == "FAILED":
+            print("\nFAIL: Primary ReplicationStatus is FAILED.")
+            return False
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            print(
+                f"\nFAIL: Timed out after {timeout_seconds}s waiting for primary "
+                f"ReplicationStatus to reach COMPLETED (last status: '{replication_status}')."
+            )
+            return False
+
+        wait = min(sleep_seconds, remaining)
+        print(f"Status not yet COMPLETED. Sleeping {wait:.0f}s...")
+        time.sleep(wait)
 
 
 def test_replication(
