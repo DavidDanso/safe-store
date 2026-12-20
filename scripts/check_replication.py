@@ -176,7 +176,7 @@ def test_replication(
 ):
     s3_primary = boto3.client("s3", region_name=primary_region)
     s3_backup = boto3.client("s3", region_name=backup_region)
-    key_name = f"replication_test_{uuid.uuid4().hex}.txt"
+    key_name = f"safestore-replication-test/replication_test_{uuid.uuid4().hex}.txt"
 
     print("Starting replication test.")
     print(f"Primary Bucket: {primary_bucket} ({primary_region})")
