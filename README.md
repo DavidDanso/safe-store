@@ -242,7 +242,7 @@ SafeStore uses SSE-S3 (no KMS key charges), but running it is **not free** at sc
 - **CloudWatch alarms:** AWS Always Free Tier covers 10 standard-resolution alarm metrics/month; alarms beyond that limit incur monthly per-alarm charges.
 - **Amazon SNS email notifications:** AWS Free Tier covers the first 1,000 email notifications/month.
 
-**Observed test-run spend:** Querying AWS Cost Explorer (`aws ce get-cost-and-usage`, filtered by activated cost-allocation tag `Project=SafeStore`) for `2026-12-20` to `2026-12-23` returned an estimated total of **$0.0008 USD** (`$0.000785` on `2026-12-20`, `$0.000018` on `2026-12-21`, `$0` on `2026-12-22`; `Estimated: true`) across ~42 hours of live testing with ~10 MiB of test data within the CloudWatch and SNS Free Tiers.
+**Observed test-run spend:** Querying AWS Cost Explorer (`aws ce get-cost-and-usage`, filtered by activated cost-allocation tag `Project=SafeStore`) for `2026-12-20` to `2026-12-23` returned an estimated total of **$0.0008 USD** (`$0.000785` on `2026-12-20`, `$0.000018` on `2026-12-21`, `$0` on `2026-12-22`; `Estimated: true`) across ~42 hours of live testing with ~10 MiB of test data. Tagged spend may not include every charge (for example, untagged account-level or data-transfer line items), and estimated amounts can adjust until the billing period closes.
 
 ## Teardown
 
