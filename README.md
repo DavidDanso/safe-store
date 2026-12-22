@@ -199,18 +199,23 @@ Chronological build notes and post-audit addenda are in [`BUILD_LOG.md`](./BUILD
 
 ## Teardown
 
-No KMS key exists in this project, so there's no ongoing charge either way — safe to leave running for demos or tear down immediately.
+> **Warning:** Setting `force_destroy = true` and running `terraform destroy` **permanently deletes all objects, noncurrent versions, delete markers, and server access logs across all four buckets — including the backup bucket.** Terraform removes the backup bucket's write-lock policy before deleting the bucket. Only do this for disposable test environments or when you intend to wipe all data.
 
-1. Destroy all infrastructure:
+Because `force_destroy` defaults to `false` for safety, and because `recover.py`, `check_replication.py`, and S3 server access logging leave objects in the backup and logs buckets (both scripts clean only the primary bucket and leave replicated test copies in backup), tearing down a non-empty deployment requires enabling `force_destroy`:
+
+1. Update the buckets in place with `force_destroy = true`, then destroy all infrastructure (verified end-to-end in [T8](./TEST_RESULTS.md)):
 ```bash
 cd terraform
-terraform destroy
+terraform apply -var force_destroy=true
+terraform destroy -var force_destroy=true
 ```
+*(Note: the default `force_destroy = false` failure path on non-empty buckets was not tested live in T8; S3 rejects `DeleteBucket` with `BucketNotEmpty` whenever any object, version, or delete marker remains.)*
 
 2. Confirm nothing was left behind:
    - `aws s3 ls` — confirm all 4 buckets (primary, backup, primary logs, backup logs) are gone.
-   - IAM console — confirm `safestore-replication-role` is gone.
-   - CloudWatch, in both `us-east-1` and `eu-west-1` — confirm the `BucketSizeBytes` alarms are gone.
+   - IAM (`aws iam get-role` / `get-policy`) — confirm `<project_name>-replication-role` and `<project_name>-replication-policy` are gone.
+   - CloudWatch (`us-east-1` and `eu-west-1`) — confirm both `BucketSizeBytes` alarms are gone.
+   - Amazon SNS (`us-east-1` and `eu-west-1`) — confirm both storage-alert topics and their email subscriptions are gone.
 
 
 ## Author
