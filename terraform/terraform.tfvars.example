@@ -4,3 +4,11 @@ project_name       = "safestore"
 environment        = "test"
 account_id         = "YOUR_ACCOUNT_ID_HERE"
 alarm_threshold_gb = 1
+
+# Optional: set an email address to subscribe to both regional SNS storage alarm topics
+# (requires confirming one subscription email per region after terraform apply).
+alert_email = ""
+
+# Safety default: false prevents terraform destroy from deleting non-empty S3 buckets.
+# Only override to true during intentional teardown of disposable environments.
+force_destroy = false
