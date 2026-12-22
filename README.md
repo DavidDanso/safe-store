@@ -1,12 +1,12 @@
 # SafeStore
 
-SafeStore is a Terraform-built S3 backup and recovery system that makes accidental deletion recoverable in minutes and survives a full regional AWS outage.
+SafeStore is a Terraform-built dual-region S3 backup system that makes accidental single-object deletion recoverable via S3 Versioning and maintains an asynchronous cross-region replica in `eu-west-1`.
 
 ## Contents
 
 - [Problem Statement](#problem-statement)
 - [Architecture](#architecture)
-- [What This Does NOT Do](#what-this-does-not-do)
+- [Recovery and Limitations](#recovery-and-limitations)
 - [Prerequisites](#prerequisites)
 - [Setup / Deployment](#setup--deployment)
 - [Repository Structure](#repository-structure)
@@ -37,10 +37,15 @@ SafeStore provisions infrastructure across two AWS regions: `us-east-1` (primary
   - Both logs buckets expire log objects after **90 days** and abort incomplete multipart uploads after **7 days**.
 - **Monitoring & Alerts**: CloudWatch alarms watch `AWS/S3` `BucketSizeBytes` (`StandardStorage`, reported once per day) on both primary and backup with `treat_missing_data = "notBreaching"`. Each alarm publishes to a regional Amazon SNS topic (`<project_name>-primary-storage-alerts` in `us-east-1`, `<project_name>-backup-storage-alerts` in `eu-west-1`). Setting the optional `alert_email` variable creates one email subscription per region (each requires clicking a separate AWS confirmation email).
 
-## What This Does NOT Do
+## Recovery and Limitations
 
-- **Does not backfill existing objects** — objects uploaded before replication was configured are not automatically replicated to backup.
-- **Does not replicate delete markers** — deleting an object in primary creates a delete marker locally; that deletion does not propagate to backup.
+- **Single-key recovery is proven; bulk recovery is untested** — [`scripts/recover.py`](./scripts/recover.py) verifies single-object delete-marker removal on primary (T2). Recovering many keys after a bulk `aws s3 rm --recursive` is not automated by `recover.py` and has not been tested.
+- **No failover runbook or tested failback** — objects that finished replicating remain readable in `eu-west-1` if `us-east-1` becomes unavailable, but failover is manual, the backup bucket blocks writes (`PutObject`), and failing back to `us-east-1` has not been tested.
+- **No RPO guarantee** — SafeStore uses standard asynchronous CRR without S3 Replication Time Control (RTC), so AWS provides no replication time SLA; objects uploaded right before a regional outage may not replicate in time.
+- **Backup write-lock is not immutable** — `DenyWriteExceptReplicationRole` is a same-account S3 bucket policy. Any same-account admin or root principal with `s3:DeleteBucketPolicy`, `s3:PutBucketPolicy`, or `s3:PutBucketLifecycleConfiguration` can bypass or remove it. SafeStore does not protect against compromised admin credentials or admin-level ransomware (which require S3 Object Lock in Compliance mode and/or cross-account isolation).
+- **Replication IAM trust-policy conditions deferred (`F-10`)** — unused `s3:ReplicateDelete` was removed from the replication role policy, but adding `aws:SourceAccount` / `aws:SourceArn` conditions to `assume_role_policy` was intentionally deferred because AWS documentation does not confirm that S3 live replication sends those context keys, and adding them unverified could silently break replication.
+- **Does not backfill existing objects** — objects uploaded before replication was configured are not replicated to backup (verified in T3).
+- **Does not replicate delete markers or version-ID deletes** — deleting an object in primary creates a delete marker locally (or removes a specific version) without propagating to backup (verified in T4).
 - **Does not consolidate logs into a single bucket** — AWS requires access-log target buckets to be in the same region as the source bucket.
 - **Does not alert in real time** — CloudWatch reports S3 `BucketSizeBytes` once per day, not continuously.
 
