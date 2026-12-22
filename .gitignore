@@ -13,7 +13,6 @@ venv/
 .idea/
 *.swp
 
-*.txt
+terraform/test.txt
+terraform/lifecycle-test.txt
 *.bin
-
-terraform.tfvars
