@@ -11,8 +11,8 @@ Log of all terraform runs and deployment activities.
 
 ## Day 2 — Backup Bucket & Replication
 
-- replication #1: failed, DeleteMarkerReplication must be set explicitly even to disable it. added it — matches ADR-001.
-- logging failed: logs bucket must be same-region as what it's logging. one shared logs bucket doesn't work. added a second logs bucket in eu-west-1. → ADR-004.
+- replication #1: failed, DeleteMarkerReplication must be set explicitly even to disable it. added it — matches ADR-003.
+- logging failed: logs bucket must be same-region as what it's logging. one shared logs bucket doesn't work. added a second logs bucket in eu-west-1. → ADR-005.
 - replication #2: failed, empty request body. root cause: versioning wasn't fully propagated before replication config was sent in the same apply. fixed with depends_on on both versioning resources.
 - apply succeeded. verified for real — uploaded to primary, waited, confirmed the file in backup.
 
@@ -43,3 +43,15 @@ Log of all terraform runs and deployment activities.
 - caught a real bug before running for real — was grabbing delete_markers[0], not guaranteed to be the current one. switched to filtering on IsLatest instead.
 - tightened Prefix matches with an explicit key == KEY_NAME filter, defensive for future reuse with a dynamic filename.
 - ran clean after fixes: full pass, real output, upload through cleanup all confirmed working.
+
+
+## Addendum — 2026-08-24 & 2026-12-17 to 2026-12-22 (Lifecycle Revert, Audit Fixes & Live Verification)
+
+- **Lifecycle timers reverted (2026-08-24):** Reverted the temporary 1-day test timers noted in Day 3 Slice 1 to `30` days noncurrent expiry on primary, `90` days noncurrent expiry on backup, `90` days object expiry on both logs buckets, and `7`-day incomplete multipart upload abort on primary (later extended to backup and both logs buckets in `fix/code-review-round-1`).
+- **Pre-publication audit fixes (2026-12-17 to 2026-12-20, branch `fix/code-review-round-1`):**
+  - Added `force_destroy` variable (default `false`) across all four buckets (`terraform/s3.tf`, `terraform/variables.tf`).
+  - Replaced primary's `Null` encryption header check with strict `StringNotEquals: "AES256"` to reject `aws:kms` and SSE-C uploads that would silently skip replication — see [ADR-006](./docs/adr-006-strict-aes256-bucket-policy.md).
+  - Wired both CloudWatch storage alarms to regional Amazon SNS topics with optional `alert_email` subscriptions and `treat_missing_data = "notBreaching"` — see [ADR-007](./docs/adr-007-regional-sns-alarm-notifications.md).
+  - Removed unused `s3:ReplicateDelete` from the replication IAM policy (deferred trust-policy `aws:SourceAccount`/`aws:SourceArn` conditions pending AWS live-replication confirmation).
+  - Added explicit `depends_on` for logging bucket policies and replication IAM policy attachment, scoped logging bucket policies to `/log/primary/*` and `/log/backup/*`, removed dead `terraform/replication.tf`, enabled `terraform/outputs.tf`, and refactored `scripts/recover.py` and `scripts/check_replication.py` to use CLI arguments, pagination, non-zero exit codes, and `ReplicationStatus` polling.
+- **Live verification (2026-12-20 to 2026-12-22):** Executed end-to-end tests T1–T6 and T8 (all PASS) and started T7 (standalone scratch lifecycle bucket testing noncurrent expiry and lone delete-marker cleanup, still in progress). See [`TEST_RESULTS.md`](./TEST_RESULTS.md).
