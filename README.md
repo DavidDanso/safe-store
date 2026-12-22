@@ -199,8 +199,13 @@ Chronological build notes and post-audit addenda are in [`BUILD_LOG.md`](./BUILD
 
 ## Cost
 
-- Budget ceiling: **$0.05** total AWS spend.
-- Confirmed via Cost Explorer, filtered by tag `Project=SafeStore`.
+SafeStore uses SSE-S3 (no KMS key charges), but running it is **not free** at scale. Ongoing AWS charges come from:
+
+- **S3 Standard storage in two regions:** every replicated object is stored in both `us-east-1` and `eu-west-1`, plus noncurrent versions retained for 30 days (primary) / 90 days (backup) and access logs retained for 90 days in both logs buckets.
+- **Cross-Region Replication data transfer:** inter-region Data Transfer OUT from `us-east-1` to `eu-west-1` per GB replicated.
+- **S3 API requests:** `PUT`, `COPY`, `LIST`, and `GET` requests, including replication writes and server access log deliveries.
+- **CloudWatch alarms:** AWS Always Free Tier covers 10 standard-resolution alarm metrics/month; alarms beyond that limit incur monthly per-alarm charges.
+- **Amazon SNS email notifications:** AWS Free Tier covers the first 1,000 email notifications/month.
 
 ## Teardown
 
