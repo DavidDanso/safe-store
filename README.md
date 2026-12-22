@@ -220,7 +220,7 @@ python3 scripts/check_replication.py \
 | Replication Strategy | Cross-Region Replication ([ADR-001](./docs/adr-001-crr-vs-srr.md)) | Same-Region Replication keeps both copies in one region; CRR places the replica in `eu-west-1`. |
 | Retroactive Replication | Excluded ([ADR-004](./docs/adr-004-no-retroactive-replication.md)) | S3 replication does not backfill pre-existing objects by default; verified in T3. |
 | Logging Architecture | Two regional log buckets ([ADR-005](./docs/adr-005-two-logs-buckets.md)) | AWS requires access-log target buckets to be in the same region as the source bucket. |
-| Encryption Provider | SSE-S3 / AES256 ([ADR-002](./docs/adr-002-sse-s3-vs-kms.md), [ADR-006](./docs/adr-006-strict-aes256-bucket-policy.md)) | Avoids KMS key overhead and blocks `aws:kms` / SSE-C uploads on primary that would silently fail to replicate. |
+| Encryption Provider | SSE-S3 / AES256 ([ADR-002](./docs/adr-002-sse-s3-vs-kms.md), [ADR-006](./docs/adr-006-strict-aes256-bucket-policy.md)) | Avoids KMS key overhead and blocks `aws:kms` / SSE-C uploads on primary (per AWS docs, KMS/SSE-C objects are not replicated without dedicated configuration). |
 | Storage Monitoring & Alerts | Regional CloudWatch alarms + SNS ([ADR-007](./docs/adr-007-regional-sns-alarm-notifications.md)) | Watches both primary and backup (`notBreaching` on missing data) and routes alerts to regional SNS topics. |
 
 ## Testing

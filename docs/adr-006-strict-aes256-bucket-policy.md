@@ -1,7 +1,7 @@
 # ADR-006: Strict `AES256` Encryption Header Policy on Primary Bucket
 
 ## Context
-The initial primary bucket policy (`EnforceEncryptionHeader`) denied `s3:PutObject` only when `s3:x-amz-server-side-encryption` was `Null`. Because SafeStore uses SSE-S3 ([ADR-002](./adr-002-sse-s3-vs-kms.md)) and does not configure KMS replication criteria or KMS IAM permissions on the replication role, any upload sent with `--sse aws:kms` passed the `Null` check but would silently fail to replicate to the backup bucket.
+The initial primary bucket policy (`EnforceEncryptionHeader`) denied `s3:PutObject` only when `s3:x-amz-server-side-encryption` was `Null`. Per AWS S3 Replication documentation, objects encrypted with SSE-KMS are not replicated unless both the replication rule (`source_selection_criteria`) and the replication IAM role are explicitly configured for KMS. Because SafeStore uses SSE-S3 ([ADR-002](./adr-002-sse-s3-vs-kms.md)) and has no KMS replication configuration, allowing `--sse aws:kms` uploads through the `Null` check would risk leaving KMS-encrypted objects unreplicated (note: the original KMS non-replication failure under the `Null` policy was not tested directly here).
 
 ## Decision
 Replace the `Null` condition on `safestore_primary` with a strict `StringNotEquals` condition requiring `s3:x-amz-server-side-encryption = "AES256"` on `s3:PutObject`.
