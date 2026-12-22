@@ -22,7 +22,42 @@ A developer ran `aws s3 rm --recursive` on the wrong folder. No versioning or ba
 
 ## Architecture
 
-![SafeStore Architecture](./docs/architecture.png)
+```mermaid
+flowchart LR
+    Client["Clients / Operator"] -->|"HTTPS + AES256"| Primary
+
+    subgraph PrimaryRegion["us-east-1 (Primary Region)"]
+        Primary["Primary S3 Bucket<br/>Versioned | SSE-S3 (AES256) | PAB<br/>Lifecycle: 30d noncurrent, 7d MPU, DM cleanup"]
+        PrimaryLogs["Primary Logs Bucket<br/>SSE-S3 | PAB<br/>Lifecycle: 90d expiry, 7d MPU"]
+        PrimaryAlarm["CloudWatch Alarm<br/>BucketSizeBytes (daily, notBreaching)"]
+        PrimarySNS["Amazon SNS<br/>primary-storage-alerts"]
+
+        Primary -->|"Access logs (log/primary/)"| PrimaryLogs
+        Primary -->|"Daily metric"| PrimaryAlarm
+        PrimaryAlarm -->|"Alarm action"| PrimarySNS
+    end
+
+    Role["IAM Replication Role (Global)<br/>Trust: s3.amazonaws.com<br/>Read primary | ReplicateObject, ReplicateTags"]
+
+    Primary -->|"Async CRR (one-way)<br/>No delete markers | No backfill"| Backup
+    Role -.->|"Authorizes CRR"| Backup
+
+    subgraph BackupRegion["eu-west-1 (Backup Region)"]
+        Backup["Backup S3 Bucket<br/>Versioned | SSE-S3 | PAB | Write-Locked*<br/>Lifecycle: 90d noncurrent, 7d MPU, DM cleanup"]
+        BackupLogs["Backup Logs Bucket<br/>SSE-S3 | PAB<br/>Lifecycle: 90d expiry, 7d MPU"]
+        BackupAlarm["CloudWatch Alarm<br/>BucketSizeBytes (daily, notBreaching)"]
+        BackupSNS["Amazon SNS<br/>backup-storage-alerts"]
+
+        Backup -->|"Access logs (log/backup/)"| BackupLogs
+        Backup -->|"Daily metric"| BackupAlarm
+        BackupAlarm -->|"Alarm action"| BackupSNS
+    end
+
+    PrimarySNS -->|"Optional email"| Email["Operator Email"]
+    BackupSNS -->|"Optional email"| Email
+```
+
+> \* **Write-Locked:** Backup bucket policy denies `PutObject`, `DeleteObject`, and `DeleteObjectVersion` for all principals except the replication role (same-account policy; see [Recovery and Limitations](#recovery-and-limitations)). The legacy static image remains at [`./docs/architecture.png`](./docs/architecture.png) for history but predates the 90-day backup retention, SNS alerts, and `s3:ReplicateDelete` removal.
 
 SafeStore provisions infrastructure across two AWS regions: `us-east-1` (primary) and `eu-west-1` (backup).
 
