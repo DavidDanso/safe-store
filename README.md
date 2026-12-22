@@ -57,7 +57,7 @@ flowchart LR
     BackupSNS -->|"Optional email"| Email
 ```
 
-> \* **Write-Locked:** Backup bucket policy denies `PutObject`, `DeleteObject`, and `DeleteObjectVersion` for all principals except the replication role (same-account policy; see [Recovery and Limitations](#recovery-and-limitations)). The legacy static image remains at [`./docs/architecture.png`](./docs/architecture.png) for history but predates the 90-day backup retention, SNS alerts, and `s3:ReplicateDelete` removal.
+> \* **Write-Locked:** Backup bucket policy denies `PutObject`, `DeleteObject`, and `DeleteObjectVersion` for all principals except the replication role (same-account policy; see [Recovery and Limitations](#recovery-and-limitations)).
 
 SafeStore provisions infrastructure across two AWS regions: `us-east-1` (primary) and `eu-west-1` (backup).
 
@@ -169,8 +169,7 @@ python3 scripts/check_replication.py \
   ├── adr-004-no-retroactive-replication.md
   ├── adr-005-two-logs-buckets.md
   ├── adr-006-strict-aes256-bucket-policy.md
-  ├── adr-007-regional-sns-alarm-notifications.md
-  └── architecture.png
+  └── adr-007-regional-sns-alarm-notifications.md
 BUILD_LOG.md      → chronological log of deployment issues, fixes, and addenda
 TEST_RESULTS.md   → live test results, timestamps, in-progress items, and untested scope
 ```
