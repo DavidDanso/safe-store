@@ -2,7 +2,7 @@
 
 Live verification results run against a disposable deployment of the committed branch code (`fix/code-review-round-1`, commit `c081c9d`) in an isolated Terraform directory outside the repository (`force_destroy = true`, `alarm_threshold_gb = 0.000001`, optional `alert_email` set). All account IDs, email addresses, and local paths have been redacted.
 
-## Completed Tests (Deploy, T1–T6, T8)
+## Completed Tests (Deploy, T1–T8)
 
 | Test ID | What It Proves | Command / Method | UTC Timestamp | Result |
 |---|---|---|---|---|
@@ -24,22 +24,8 @@ Live verification results run against a disposable deployment of the committed b
 | **T5** | S3 server access logs deliver to both regional log buckets under prefix-scoped bucket policies | Baseline `0` logs at `18:08:07Z`. Re-checked via `aws s3api list-objects-v2` at ~4h: **58** log objects under `log/primary/` (newest `19:47:01Z`) and **49** log objects under `log/backup/` (newest `19:42:48Z`) | `2026-12-20T18:08:07Z` & `22:05:50Z` | **PASS** |
 | **T6.0–T6.5** | Regional SNS subscriptions confirm, `treat_missing_data = "notBreaching"` keeps empty alarms `OK`, and `ALARM` transitions deliver email alerts | Verified both SNS subscriptions confirmed; initial alarm states `OK`/`OK`; `aws cloudwatch set-alarm-state --state-value ALARM` on both alarms → `describe-alarm-history` confirmed `Successfully executed action` on both SNS topics and both ALARM emails arrived; reset to `OK` *(on primary, CloudWatch's automatic `NonBreaching` re-evaluation recorded `ALARM → OK` at `18:08:50.795Z`, racing the manual reset at `18:08:49Z`–`18:08:52Z`)* | `2026-12-20T18:08:11Z` – `18:08:59Z` | **PASS** |
 | **T6.6** | Both alarms transition `OK → ALARM` from real daily S3 `BucketSizeBytes` datapoints and execute SNS actions | `describe-alarms`, 48h `describe-alarm-history`, and midnight-UTC-aligned `get-metric-statistics` (`Period=86400` and `3600`, `StandardStorage`). Real S3 datapoint (`2026-12-21T00:00:00Z`): primary `10,486,265` B → `ALARM` at `2026-12-21T20:17:23Z` + SNS action succeeded; backup `10,486,324` B → `ALARM` at `2026-12-21T15:34:09Z` + SNS action succeeded (threshold `1,073.741824` B) | `2026-12-21T15:34:09Z` – `2026-12-22T03:27:49Z` | **PASS** |
+| **T7** | Both `expire-noncurrent-versions` and `clean-up-primary-delete-markers` remove expired noncurrent versions and an orphaned delete marker while retaining current versions *(tested at `1` day rather than production `30`/`90`-day values; rule IDs match `terraform/lifecycle.tf`; exact removal times unknown)* | Standalone scratch versioned bucket in `us-east-1` with identical rule blocks and rule IDs as `terraform/lifecycle.tf` primary (`NoncurrentDays = 1`, `ExpiredObjectDeleteMarker = true`, `DaysAfterInitiation = 1`). Initial snapshot (`2026-12-20T18:11:32Z`): `4` versions (`key-1.txt` ×2, `key-2.txt` ×2) and `1` lone delete marker (`key-3-lone-delete-marker.txt`). By `2026-12-23T14:41:01Z`, both noncurrent versions were removed (`2` current versions retained); by `2026-12-24T22:31:29Z`, the lone delete marker was also removed (`Versions = 2`, `DeleteMarkers = 0`) | Start: `2026-12-20T18:11:08Z` – `18:11:30Z`; Final check: `2026-12-24T22:31:29Z` | **PASS** |
 | **T8** | Main stack tears down cleanly in one pass with `force_destroy = true`, leaving zero main-stack AWS resources | `terraform apply -var force_destroy=true` (exit `0`, `No changes`) → `terraform destroy -var force_destroy=true` (exit `0`, `34 destroyed` in 25s, including write-locked backup and non-empty logs buckets). Verified via AWS CLI: 4 buckets (`404`), IAM role & policy (`NoSuchEntity`), 2 CloudWatch alarms (`[]`), 2 SNS topics (`NotFound`) & subscriptions (`[]`) all removed | `2026-12-22T11:43:57Z` – `11:46:26Z` | **PASS** |
-
----
-
-## In Progress
-
-### T7 — Lifecycle Expiration (Noncurrent Versions & Lone Delete Marker)
-- **Status:** **IN PROGRESS** (not yet passed).
-- **Start time (UTC):** `2026-12-20T18:11:08Z` – `2026-12-20T18:11:30Z`.
-- **Setup:** Standalone scratch versioned bucket in `us-east-1` (isolated Terraform directory and state outside the repo, `force_destroy = true`) using the same three rule blocks as `terraform/lifecycle.tf` primary with days set to `1`:
-  - `expire-noncurrent-versions` (`NoncurrentDays = 1`)
-  - `clean-up-primary-delete-markers` (`ExpiredObjectDeleteMarker = true`)
-  - `abort-incomplete-multipart-uploads` (`DaysAfterInitiation = 1`)
-- **Initial snapshot (`2026-12-20T18:11:32Z`):** `4` object versions (`key-1.txt` ×2, `key-2.txt` ×2) and `1` lone delete marker (`key-3-lone-delete-marker.txt`, underlying v1 deleted by `VersionId`).
-- **What it will prove:** That S3 Lifecycle removes both noncurrent object versions and an orphaned expired delete marker while leaving current versions intact.
-- **Latest check (`2026-12-22T11:36:12Z`):** All `4` versions and `1` delete marker were still present (~11.6 hours past the `2026-12-22T00:00Z` midnight UTC eligibility cutoff). Awaiting S3's asynchronous lifecycle sweep; scheduled for re-check after `2026-12-23`.
 
 ---
 
