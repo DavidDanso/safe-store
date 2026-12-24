@@ -171,7 +171,7 @@ python3 scripts/check_replication.py \
   ├── adr-006-strict-aes256-bucket-policy.md
   └── adr-007-regional-sns-alarm-notifications.md
 BUILD_LOG.md      → chronological log of deployment issues, fixes, and addenda
-TEST_RESULTS.md   → live test results, timestamps, in-progress items, and untested scope
+TEST_RESULTS.md   → live test results, timestamps, and untested scope
 ```
 
 ## Usage
@@ -226,8 +226,7 @@ python3 scripts/check_replication.py \
 
 Live verification results (with UTC timestamps and commands) are recorded in [`TEST_RESULTS.md`](./TEST_RESULTS.md):
 
-- **PASS:** Deploy (`terraform plan`/`apply`/zero-drift), **T1** (upload/encryption matrix including 10 MiB multipart + SHA-256), **T2** (`recover.py` and `check_replication.py` positive and negative cases), **T3** (no-backfill of pre-existing object), **T4** (delete marker isolation, version-ID delete isolation, backup write-lock denials), **T5** (access log delivery in both regions), **T6** (SNS confirmation, manual and real metric-driven CloudWatch alarm triggers), and **T8** (main stack teardown with `force_destroy=true`).
-- **IN PROGRESS:** **T7** (standalone scratch lifecycle bucket verifying noncurrent-version expiry and lone delete-marker cleanup with 1-day timers; started `2026-12-20T18:11Z`, awaiting S3's asynchronous sweep).
+- **PASS:** Deploy (`terraform plan`/`apply`/zero-drift), **T1** (upload/encryption matrix including 10 MiB multipart + SHA-256), **T2** (`recover.py` and `check_replication.py` positive and negative cases), **T3** (no-backfill of pre-existing object), **T4** (delete marker isolation, version-ID delete isolation, backup write-lock denials), **T5** (access log delivery in both regions), **T6** (SNS confirmation, manual and real metric-driven CloudWatch alarm triggers), **T7** (standalone scratch lifecycle bucket verifying noncurrent-version expiry and lone delete-marker cleanup with 1-day timers; rule IDs matching `terraform/lifecycle.tf`, exact removal times unknown), and **T8** (main stack teardown with `force_destroy=true`).
 
 Chronological build notes and post-audit addenda are in [`BUILD_LOG.md`](./BUILD_LOG.md).
 
