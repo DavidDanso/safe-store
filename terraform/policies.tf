@@ -27,8 +27,8 @@ resource "aws_s3_bucket_policy" "safestore_primary" {
         Action    = "s3:PutObject"
         Resource  = "${aws_s3_bucket.safestore_primary.arn}/*"
         Condition = {
-          Null = {
-            "s3:x-amz-server-side-encryption" = "true"
+          StringNotEquals = {
+            "s3:x-amz-server-side-encryption" = "AES256"
           }
         }
       }
@@ -108,16 +108,13 @@ resource "aws_s3_bucket_policy" "safestore_logs" {
           Service = "logging.s3.amazonaws.com"
         }
         Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.safestore_logs.arn}/*"
+        Resource = "${aws_s3_bucket.safestore_logs.arn}/log/primary/*"
         Condition = {
           StringEquals = {
             "aws:SourceAccount" = var.account_id
           }
           ArnLike = {
-            "aws:SourceArn" = [
-              aws_s3_bucket.safestore_primary.arn,
-              aws_s3_bucket.safestore_backup.arn
-            ]
+            "aws:SourceArn" = aws_s3_bucket.safestore_primary.arn
           }
         }
       }
@@ -155,7 +152,7 @@ resource "aws_s3_bucket_policy" "safestore_logs_backup" {
           Service = "logging.s3.amazonaws.com"
         }
         Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.safestore_logs_backup.arn}/*"
+        Resource = "${aws_s3_bucket.safestore_logs_backup.arn}/log/backup/*"
         Condition = {
           StringEquals = {
             "aws:SourceAccount" = var.account_id

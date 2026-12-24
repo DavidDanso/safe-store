@@ -27,3 +27,15 @@ variable "alarm_threshold_gb" {
   type        = number
   description = "Storage size in GB that triggers the CloudWatch alarm"
 }
+
+variable "force_destroy" {
+  type        = bool
+  default     = false
+  description = "Allow Terraform to destroy non-empty S3 buckets (including versions and delete markers)"
+}
+
+variable "alert_email" {
+  type        = string
+  default     = ""
+  description = "Optional email address to subscribe to CloudWatch storage alarm SNS topics"
+}

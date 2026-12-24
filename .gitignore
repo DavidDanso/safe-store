@@ -1,5 +1,6 @@
 *.tfstate
 *.tfstate.backup
+*.tfstate.lock.info
 .terraform/
 crash.log
 terraform.tfvars
@@ -12,9 +13,6 @@ venv/
 .idea/
 *.swp
 
-*.txt
+terraform/test.txt
+terraform/lifecycle-test.txt
 *.bin
-
-TEST_RESULTS.md
-
-terraform.tfvars

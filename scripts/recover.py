@@ -1,120 +1,205 @@
-import sys
+import argparse
+import mimetypes
 import os
+import sys
+import uuid
+
 import boto3
 from botocore.exceptions import ClientError
-import mimetypes
-
-PRIMARY_BUCKET_NAME = "ENTER PRIMARY BUCKET NAME HERE"
-
-# Point this at whatever file you want to test with — image or text,
-# doesn't matter, the script figures out the rest from this path.
-SOURCE_FILE_PATH = "ENTER SOURCE PATH FOR UPLOAD HERE"
-
-# Key name is derived from the real filename, so the extension is
-# correct and mimetypes.guess_type() actually works properly.
-KEY_NAME = os.path.basename(SOURCE_FILE_PATH)
 
 
-def test_recovery():
-    s3_client = boto3.client('s3')
-    print(f"Starting recovery test on bucket: {PRIMARY_BUCKET_NAME}")
-
-    # Read the real file's bytes from disk — this is what gets uploaded
-    # and later compared against, instead of a hardcoded fake string.
-    with open(SOURCE_FILE_PATH, 'rb') as f:
-        file_content = f.read()
-
-    # 1. Upload the file
-    print(f"1. Uploading test file: {KEY_NAME}...")
-    content_type, _ = mimetypes.guess_type(KEY_NAME)
-    if not content_type:
-        content_type = 'application/octet-stream'
-    s3_client.put_object(
-        Bucket=PRIMARY_BUCKET_NAME,
-        Key=KEY_NAME,
-        Body=file_content,
-        ServerSideEncryption='AES256',
-        ContentType=content_type
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Verify SafeStore S3 soft-delete recovery via delete marker removal."
     )
-    print(f"Upload successful. Content-Type: {content_type}")
+    parser.add_argument(
+        "--primary-bucket",
+        required=True,
+        help="Name of the primary S3 bucket (from: terraform output -raw primary_bucket_name)",
+    )
+    parser.add_argument(
+        "--file",
+        required=True,
+        dest="source_file",
+        help="Path to a local file to upload, delete, and recover",
+    )
+    parser.add_argument(
+        "--region",
+        default="us-east-1",
+        help="AWS region of the primary bucket (default: us-east-1)",
+    )
+    return parser.parse_args()
 
-    # 2. Delete it (standard delete - creates a delete marker, doesn't
-    # actually destroy the underlying object version)
+
+def find_latest_delete_marker(s3_client, bucket, key):
+    paginator = s3_client.get_paginator("list_object_versions")
+    for page in paginator.paginate(Bucket=bucket, Prefix=key):
+        for marker in page.get("DeleteMarkers", []):
+            if marker["Key"] == key and marker.get("IsLatest"):
+                return marker
+    return None
+
+
+def cleanup_primary_key(s3_client, bucket, key):
+    paginator = s3_client.get_paginator("list_object_versions")
+    for page in paginator.paginate(Bucket=bucket, Prefix=key):
+        for version in page.get("Versions", []):
+            if version["Key"] == key:
+                s3_client.delete_object(
+                    Bucket=bucket, Key=key, VersionId=version["VersionId"]
+                )
+        for marker in page.get("DeleteMarkers", []):
+            if marker["Key"] == key:
+                s3_client.delete_object(
+                    Bucket=bucket, Key=key, VersionId=marker["VersionId"]
+                )
+
+
+def verify_recovery(s3_client, primary_bucket, key_name, file_content):
+    # 2. Delete it (standard delete - creates a delete marker)
     print("2. Deleting test file (standard delete)...")
-    s3_client.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME)
-    print("Delete request sent.")
+    try:
+        s3_client.delete_object(Bucket=primary_bucket, Key=key_name)
+        print("Delete request sent.")
+    except ClientError as e:
+        print(f"FAIL: Failed to delete test file: {e}")
+        return False
 
     # 3. Confirm the file looks gone from a normal caller's perspective
     print("3. Verifying object is gone via head_object...")
     try:
-        s3_client.head_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME)
-        print("Error: Object is still accessible!")
-        sys.exit(1)
+        s3_client.head_object(Bucket=primary_bucket, Key=key_name)
+        print("FAIL: Object is still accessible after delete.")
+        return False
     except ClientError as e:
-        if e.response['ResponseMetadata']['HTTPStatusCode'] == 404:
+        status_code = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        if status_code == 404:
             print("Confirmed: Object is gone (returned 404).")
         else:
-            raise e
+            print(f"FAIL: Unexpected error checking deleted object: {e}")
+            return False
 
-    # 4. List all versions and find the CURRENT delete marker specifically.
+    # 4. Find the current delete marker specifically (paginated)
     print("4. Listing object versions to find the current delete marker...")
-    versions = s3_client.list_object_versions(Bucket=PRIMARY_BUCKET_NAME, Prefix=KEY_NAME)
-
-    delete_markers = [dm for dm in versions.get('DeleteMarkers', []) if dm['Key'] == KEY_NAME]
-    current_marker = next((dm for dm in delete_markers if dm.get('IsLatest')), None)
+    try:
+        current_marker = find_latest_delete_marker(s3_client, primary_bucket, key_name)
+    except ClientError as e:
+        print(f"FAIL: Could not list object versions: {e}")
+        return False
 
     if not current_marker:
-        print("Error: No current delete marker found!")
-        sys.exit(1)
+        print("FAIL: No current delete marker found.")
+        return False
 
-    version_id = current_marker['VersionId']
+    version_id = current_marker["VersionId"]
     print(f"Found current delete marker. VersionId: {version_id}")
 
     # 5. Delete the delete marker itself to restore the object
     print(f"5. Deleting delete marker (VersionId: {version_id}) to restore object...")
-    s3_client.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME, VersionId=version_id)
-    print("Delete marker deleted.")
+    try:
+        s3_client.delete_object(
+            Bucket=primary_bucket, Key=key_name, VersionId=version_id
+        )
+        print("Delete marker deleted.")
+    except ClientError as e:
+        print(f"FAIL: Could not delete marker: {e}")
+        return False
 
     # 6. Confirm the file is accessible again
     print("6. Verifying object is restored via head_object...")
     try:
-        response = s3_client.head_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME)
+        response = s3_client.head_object(Bucket=primary_bucket, Key=key_name)
         print("Confirmed: Object is restored.")
     except ClientError as e:
-        print(f"Error: Failed to restore object. Details: {e}")
-        sys.exit(1)
+        print(f"FAIL: Failed to restore object. Details: {e}")
+        return False
 
-    # 7. Prove the restored file is identical to the original — now
-    # comparing against the real bytes read from disk in step 1
+    # 7. Prove the restored file matches the original bytes exactly
     print("7. Comparing restored object size and content...")
-    restored_size = response['ContentLength']
+    restored_size = response["ContentLength"]
     expected_size = len(file_content)
 
     if restored_size != expected_size:
-        print(f"Error: Size mismatch! Expected {expected_size} bytes, got {restored_size} bytes.")
-        sys.exit(1)
+        print(
+            f"FAIL: Size mismatch! Expected {expected_size} bytes, "
+            f"got {restored_size} bytes."
+        )
+        return False
 
-    restored_obj = s3_client.get_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME)
-    restored_content = restored_obj['Body'].read()
+    try:
+        restored_obj = s3_client.get_object(Bucket=primary_bucket, Key=key_name)
+        restored_content = restored_obj["Body"].read()
+    except ClientError as e:
+        print(f"FAIL: Could not download restored object: {e}")
+        return False
 
     if restored_content != file_content:
-        print("Error: Content mismatch!")
+        print("FAIL: Content mismatch.")
+        return False
+
+    print("PASS: Restored file matches original exactly.")
+    return True
+
+
+def test_recovery(primary_bucket, source_file, region):
+    try:
+        with open(source_file, "rb") as f:
+            file_content = f.read()
+    except OSError as e:
+        print(f"FAIL: Could not read source file '{source_file}': {e}")
         sys.exit(1)
 
-    # Clean up — only runs if everything above passed
-    print("Cleaning up test file...")
-    s3_client.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME)
+    basename = os.path.basename(source_file)
+    key_name = f"safestore-recovery-test/{uuid.uuid4().hex}-{basename}"
+    s3_client = boto3.client("s3", region_name=region)
 
-    versions = s3_client.list_object_versions(Bucket=PRIMARY_BUCKET_NAME, Prefix=KEY_NAME)
-    for v in versions.get('Versions', []):
-        if v['Key'] == KEY_NAME:
-            s3_client.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME, VersionId=v['VersionId'])
-    for dm in versions.get('DeleteMarkers', []):
-        if dm['Key'] == KEY_NAME:
-            s3_client.delete_object(Bucket=PRIMARY_BUCKET_NAME, Key=KEY_NAME, VersionId=dm['VersionId'])
+    print(f"Starting recovery test on bucket: {primary_bucket} ({region})")
+    print(f"Test Key: {key_name}")
 
-    print("Success: Restored file matches original exactly. Test PASSED.")
+    # 1. Upload the file
+    print(f"1. Uploading test file: {key_name}...")
+    content_type, _ = mimetypes.guess_type(basename)
+    if not content_type:
+        content_type = "application/octet-stream"
+
+    try:
+        s3_client.put_object(
+            Bucket=primary_bucket,
+            Key=key_name,
+            Body=file_content,
+            ServerSideEncryption="AES256",
+            ContentType=content_type,
+        )
+        print(f"Upload successful. Content-Type: {content_type}")
+    except ClientError as e:
+        print(f"FAIL: Could not upload test file: {e}")
+        sys.exit(1)
+
+    passed = False
+    cleanup_ok = True
+    try:
+        passed = verify_recovery(s3_client, primary_bucket, key_name, file_content)
+    finally:
+        print("Cleaning up test object versions from primary bucket...")
+        try:
+            cleanup_primary_key(s3_client, primary_bucket, key_name)
+            print("Primary bucket cleanup completed.")
+            print(
+                "Note: If CRR replicated the upload before cleanup, that copy remains "
+                "in the backup bucket because version deletes are not replicated."
+            )
+        except ClientError as e:
+            print(f"FAIL: Error during primary bucket cleanup: {e}")
+            cleanup_ok = False
+
+    if not (passed and cleanup_ok):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
-    test_recovery()
+    cli_args = parse_args()
+    test_recovery(
+        primary_bucket=cli_args.primary_bucket,
+        source_file=cli_args.source_file,
+        region=cli_args.region,
+    )

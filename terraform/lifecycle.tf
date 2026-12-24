@@ -57,6 +57,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "safestore_backup" {
       expired_object_delete_marker = true
     }
   }
+
+  rule {
+    id     = "abort-backup-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
 }
 
 # Primary Logs bucket lifecycle configuration
@@ -70,6 +80,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "safestore_logs" {
 
     expiration {
       days = 90
+    }
+  }
+
+  rule {
+    id     = "abort-logs-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
     }
   }
 }
@@ -86,6 +106,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "safestore_logs_backup" {
 
     expiration {
       days = 90
+    }
+  }
+
+  rule {
+    id     = "abort-logs-backup-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
     }
   }
 }

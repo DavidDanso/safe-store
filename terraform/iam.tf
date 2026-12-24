@@ -1,5 +1,5 @@
 resource "aws_iam_role" "safestore_replication" {
-  name = "safestore-replication-role"
+  name = "${var.project_name}-replication-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -18,7 +18,7 @@ resource "aws_iam_role" "safestore_replication" {
 }
 
 resource "aws_iam_policy" "safestore_replication" {
-  name        = "safestore-replication-policy"
+  name        = "${var.project_name}-replication-policy"
   description = "IAM policy for S3 cross-region replication"
   tags        = local.common_tags
 
@@ -45,7 +45,6 @@ resource "aws_iam_policy" "safestore_replication" {
       {
         Action = [
           "s3:ReplicateObject",
-          "s3:ReplicateDelete",
           "s3:ReplicateTags"
         ]
         Effect   = "Allow"
