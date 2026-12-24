@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="904" viewBox="0 0 680 452" role="img" aria-labelledby="t d">
+<title id="t">SafeStore architecture</title>
+<desc id="d">A primary bucket in us-east-1 copies new uploads one way to a write-locked backup bucket in eu-west-1. Each region has an access logs bucket and a storage alarm that alerts through SNS. Three cards show key behaviors: deletes on primary leave the backup copy, uploads without AES256 are rejected, and pre-existing files are never copied.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#2C2C2C" stroke-width="1.6"/></marker></defs>
+<style>
+.h{font:700 14px Arial,Helvetica,sans-serif;fill:#2C2C2C}
+.s{font:400 12px Arial,Helvetica,sans-serif;fill:#444444}
+.tl{font:700 14px Arial,Helvetica,sans-serif;fill:#085041}
+.pl{font:700 14px Arial,Helvetica,sans-serif;fill:#3C3489}
+.m{text-anchor:middle;dominant-baseline:central}
+</style>
+<rect width="680" height="452" fill="#FFFFFF"/>
+<rect x="0.5" y="0.5" width="679" height="451" fill="none" stroke="#D1D1D1"/>
+<rect x="20" y="30" width="230" height="300" rx="16" fill="#E1F5EE" stroke="#0F6E56"/>
+<text class="tl" x="36" y="54">us-east-1 (primary)</text>
+<rect x="430" y="30" width="230" height="300" rx="16" fill="#EEEDFE" stroke="#534AB7"/>
+<text class="pl" x="446" y="54">eu-west-1 (backup)</text>
+<rect x="36" y="76" width="198" height="88" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="135" y="98">Primary bucket</text>
+<text class="s m" x="135" y="120">Versioned, AES256 only</text>
+<text class="s m" x="135" y="140">Old versions: 30 days</text>
+<rect x="36" y="184" width="198" height="56" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="135" y="204">Access logs bucket</text>
+<text class="s m" x="135" y="222">Kept 90 days</text>
+<rect x="36" y="258" width="198" height="56" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="135" y="278">Storage alarm</text>
+<text class="s m" x="135" y="296">Alerts via SNS</text>
+<rect x="446" y="76" width="198" height="88" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="545" y="98">Backup bucket</text>
+<text class="s m" x="545" y="120">Write-locked policy</text>
+<text class="s m" x="545" y="140">Old versions: 90 days</text>
+<rect x="446" y="184" width="198" height="56" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="545" y="204">Access logs bucket</text>
+<text class="s m" x="545" y="222">Kept 90 days</text>
+<rect x="446" y="258" width="198" height="56" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="545" y="278">Storage alarm</text>
+<text class="s m" x="545" y="296">Alerts via SNS</text>
+<rect x="265" y="52" width="150" height="54" rx="8" fill="#EFEFEF" stroke="#5E5E5E"/>
+<text class="h m" x="340" y="72">Replication role</text>
+<text class="s m" x="340" y="90">Copies new objects</text>
+<line x1="340" y1="106" x2="340" y2="122" stroke="#5E5E5E" stroke-dasharray="3 3"/>
+<line x1="234" y1="124" x2="446" y2="124" stroke="#2C2C2C" stroke-width="2" marker-end="url(#a)"/>
+<text class="s m" x="340" y="146">One-way, async copy</text>
+<text class="s m" x="340" y="164">Deletes are not copied</text>
+<rect x="20" y="356" width="200" height="56" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="120" y="376">Delete on primary</text>
+<text class="s m" x="120" y="394">Backup keeps its copy</text>
+<rect x="240" y="356" width="200" height="56" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="340" y="376">Upload without AES256</text>
+<text class="s m" x="340" y="394">Rejected on arrival</text>
+<rect x="460" y="356" width="200" height="56" rx="8" fill="#FFFFFF" stroke="#5E5E5E"/>
+<text class="h m" x="560" y="376">Pre-existing files</text>
+<text class="s m" x="560" y="394">Never copied over</text>
+</svg>
